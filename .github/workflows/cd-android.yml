@@ -1,0 +1,131 @@
+# ============================================================
+# CD = Continuous Delivery
+# Goal: turn a version tag (v1.0.0) into a downloadable
+# Android APK attached to a GitHub Release.
+#
+# This is DELIVERY (a ready-to-install build), not yet
+# DEPLOYMENT to the Play Store. Play Store deployment needs
+# your own signing keystore + a Play Console account, and
+# the secrets for those must live in GitHub Secrets.
+#
+# Note on signing: Expo's generated Android project signs
+# the release APK with the debug keystore. That APK installs
+# fine on a phone for testing, but Google Play will reject
+# it. That is expected at this stage.
+# ============================================================
+
+name: CD - Android APK
+
+# ---- WHEN does this run? ----
+on:
+  push:
+    tags:
+      - "v*"              # e.g. git tag v1.0.0 && git push origin v1.0.0
+  workflow_dispatch:      # or run it manually from the Actions tab
+
+# contents: write is needed ONLY so the last step can create
+# a GitHub Release and upload the APK to it.
+permissions:
+  contents: write
+
+concurrency:
+  group: cd-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      CI: "true"
+      EXPO_NO_TELEMETRY: "1"
+      # The real Gemini key comes from:
+      # GitHub repo -> Settings -> Secrets and variables ->
+      # Actions -> New repository secret
+      # Name: EXPO_PUBLIC_GEMINI_API_KEY
+      # Secrets are encrypted and never shown in logs.
+      # (Anything named EXPO_PUBLIC_* ends up inside the app
+      # bundle, so treat this key as public: restrict it in
+      # Google Cloud by API / app before a real release.)
+      EXPO_PUBLIC_GEMINI_API_KEY: ${{ secrets.EXPO_PUBLIC_GEMINI_API_KEY }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Android builds are Java/Kotlin builds. React Native
+      # 0.81 needs JDK 17. cache: gradle speeds up rebuilds.
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Install dependencies
+        run: npm ci
+
+      # This repo has no android/ folder (Expo managed
+      # workflow). "expo prebuild" generates the native
+      # Android project from app.json + installed plugins.
+      # That is why app.json should carry a real
+      # android.package name before a public release.
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --clean
+
+      # Gradle compiles the native app and bundles the JS.
+      # assembleRelease = build the release APK.
+      # (assembleDebug would build a debug APK instead;
+      # bundleRelease would build the .aab Play Store wants.)
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      # Give the APK a clear name: CheckScan-v1.0.0.apk
+      # On a manual run the ref is a branch name, so fall
+      # back to the short commit SHA.
+      - name: Rename APK
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          if [ "${{ github.ref_type }}" != "tag" ]; then
+            VERSION="${GITHUB_SHA::7}"
+          fi
+          mkdir -p release
+          cp android/app/build/outputs/apk/release/app-release.apk \
+             "release/CheckScan-${VERSION}.apk"
+          ls -lh release/
+
+      # Upload the APK as a workflow "artifact": downloadable
+      # from the Actions run page for 14 days. This happens
+      # on manual runs too.
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CheckScan-android-apk
+          path: release/*.apk
+          retention-days: 14
+
+      # On a version tag only: also publish a GitHub Release
+      # with the APK attached, so anyone can download it from
+      # the repo's Releases page. gh is preinstalled on the
+      # runner; GH_TOKEN is provided by GitHub automatically.
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release/*.apk --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" release/*.apk \
+              --title "CheckScan ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

@@ -1,0 +1,78 @@
+# ============================================================
+# CI = Continuous Integration
+# Goal: on every push / pull request, prove the code still
+# installs, type-checks, and bundles. If any step fails,
+# GitHub marks the commit with a red X.
+# ============================================================
+
+name: CI
+
+# ---- WHEN does this run? (the "trigger") ----
+on:
+  push:
+    branches: [main]        # every push to main
+  pull_request:
+    branches: [main]        # every PR that targets main
+  workflow_dispatch:        # also allow a manual "Run workflow" button
+
+# Least privilege: this workflow only reads your code.
+permissions:
+  contents: read
+
+# If you push twice quickly, cancel the older run.
+# Saves GitHub Actions minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck and bundle
+    # The machine GitHub gives us. A fresh Ubuntu VM every run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      CI: "true"
+      EXPO_NO_TELEMETRY: "1"
+      # Bundling does not call the Gemini API, so a dummy value is
+      # enough here. The real key is only needed in the CD build,
+      # where it comes from GitHub Secrets - never from the repo.
+      EXPO_PUBLIC_GEMINI_API_KEY: ci-dummy-key
+
+    steps:
+      # 1. Download your repository code onto the runner.
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. Install Node.js. Expo SDK 54 needs Node 20+.
+      #    cache: npm reuses downloaded packages between runs,
+      #    keyed by package-lock.json, so installs get faster.
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # 3. Install dependencies EXACTLY as locked.
+      #    "npm ci" (not "npm install") = clean, reproducible
+      #    install from package-lock.json. It fails if
+      #    package.json and the lockfile disagree - that is
+      #    a feature: it catches "works on my machine" drift.
+      - name: Install dependencies
+        run: npm ci
+
+      # 4. TypeScript check. --noEmit = check types only,
+      #    do not produce JS files. Catches type errors
+      #    before they become runtime crashes.
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      # 5. Bundle check. Metro bundles your JS for Android.
+      #    This proves imports resolve and the app can be
+      #    built, without needing a full native build.
+      #    (There are no tests/lint in this repo yet, so CI
+      #    honestly cannot run them. Add Jest + ESLint later
+      #    and they become two more steps here.)
+      - name: Bundle check (Expo export, Android)
+        run: npx expo export --platform android --output-dir dist-ci
