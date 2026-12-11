@@ -59,8 +59,14 @@ jobs:
       #    install from package-lock.json. It fails if
       #    package.json and the lockfile disagree - that is
       #    a feature: it catches "works on my machine" drift.
+      #    --legacy-peer-deps: some Expo packages declare
+      #    react-dom as a peer dependency (for web), but this
+      #    app does not install it, so plain "npm ci" refuses
+      #    with "Missing: react-dom from lock file". This flag
+      #    tells npm to install exactly what the lockfile has
+      #    and not auto-resolve peer dependencies.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       # 4. TypeScript check. --noEmit = check types only,
       #    do not produce JS files. Catches type errors

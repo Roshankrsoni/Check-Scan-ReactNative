@@ -70,8 +70,11 @@ jobs:
           java-version: 17
           cache: gradle
 
+      # --legacy-peer-deps: see ci.yml. Expo packages declare
+      # react-dom as a peer dependency this app does not
+      # install, so plain "npm ci" refuses to run.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
       # This repo has no android/ folder (Expo managed
       # workflow). "expo prebuild" generates the native
