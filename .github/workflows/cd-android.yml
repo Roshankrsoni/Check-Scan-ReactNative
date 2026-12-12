@@ -41,6 +41,15 @@ jobs:
     env:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
+      # The real Gemini key comes from:
+      # GitHub repo -> Settings -> Secrets and variables ->
+      # Actions -> New repository secret
+      # Name: EXPO_PUBLIC_GEMINI_API_KEY
+      # Secrets are encrypted and never shown in logs.
+      # (Anything named EXPO_PUBLIC_* ends up inside the app
+      # bundle, so treat this key as public: restrict it in
+      # Google Cloud by API / app before a real release.)
+      EXPO_PUBLIC_GEMINI_API_KEY: ${{ secrets.EXPO_PUBLIC_GEMINI_API_KEY }}
 
     steps:
       - name: Checkout code
@@ -65,6 +74,36 @@ jobs:
       # android.package name before a public release.
       - name: Generate native Android project
         run: npx expo prebuild --platform android --clean
+
+      # ---- APK size reduction ----
+      # A default Expo/RN release APK is "universal": it
+      # carries native libraries for 4 CPU types at once
+      # (armeabi-v7a, arm64-v8a, x86, x86_64). That is why
+      # v1.0.0 was 84.5 MB. Almost every Android phone sold
+      # since ~2019 is arm64-v8a, so we build for that only.
+      # Trade-off: very old 32-bit phones and x86 emulators
+      # cannot install this APK. For Play Store later, an
+      # .aab would deliver the right slice per device.
+      # We also turn on R8 minify + resource shrinking,
+      # which remove unused code/resources from release.
+      # These settings live in the generated
+      # android/gradle.properties, so this step must run
+      # AFTER prebuild (same ordering lesson as Java).
+      - name: Optimize APK size (arm64 only + shrink)
+        working-directory: android
+        run: |
+          set_property() {
+            key="$1"; value="$2"
+            if grep -q "^${key}=" gradle.properties; then
+              sed -i "s|^${key}=.*|${key}=${value}|" gradle.properties
+            else
+              echo "${key}=${value}" >> gradle.properties
+            fi
+          }
+          set_property reactNativeArchitectures arm64-v8a
+          set_property android.enableMinifyInReleaseBuilds true
+          set_property android.enableShrinkResourcesInReleaseBuilds true
+          grep -E '^(reactNativeArchitectures|android\.enableMinifyInReleaseBuilds|android\.enableShrinkResourcesInReleaseBuilds)=' gradle.properties
 
       # Android builds are Java/Kotlin builds. React Native
       # 0.81 needs JDK 17. cache: gradle speeds up rebuilds.
