@@ -1,11 +1,11 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, Redirect } from 'expo-router';
 import { CameraOverlay } from '../components/CameraOverlay';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import * as ScreenOrientation from 'expo-screen-orientation';
+import { session } from '../constants/Config';
 import { StatusBar } from 'expo-status-bar';
 
 export default function ScanScreen() {
@@ -14,38 +14,33 @@ export default function ScanScreen() {
   const router = useRouter();
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Lock to landscape removed as per user request (restore "like before")
-  // Default orientation (Portrait) will be used.
-
-  useFocusEffect(() => {
+  const busy = useRef(false);
+  const active = useRef(false);
+  useFocusEffect(useCallback(() => {
+    active.current = true;
+    busy.current = false;
     setIsProcessing(false);
-  });
+    return () => { active.current = false; };
+  }, []));
+
+  if (!session.auth) return <Redirect href="/" />;
 
   const takePicture = async () => {
-    if (cameraRef.current && !isProcessing) {
-      try {
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setIsProcessing(true);
-        
-        const photo = await cameraRef.current.takePictureAsync({
-          quality: 1, // Higher quality for OCR
-          base64: false, // We will process URI
-          exif: false,
-          skipProcessing: false,
-        });
-
-        if (photo?.uri) {
-           router.push({
-            pathname: '/results',
-            params: { imageUri: photo.uri } 
-          });
-        }
-      } catch (error) {
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        Alert.alert('Error', 'Failed to capture image');
-        console.error(error);
-        setIsProcessing(false);
-      }
+    if (!cameraRef.current || busy.current) return;
+    busy.current = true;
+    setIsProcessing(true);
+    try {
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, exif: false });
+      if (!active.current) return;
+      if (!photo?.uri) throw new Error();
+      session.capture = photo;
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      router.replace('/results');
+    } catch {
+      if (!active.current) return;
+      busy.current = false;
+      setIsProcessing(false);
+      Alert.alert('Error', 'Failed to capture image');
     }
   };
 

@@ -1,3 +1,5 @@
-export const Config = {
-    GEMINI_API_KEY: process.env.EXPO_PUBLIC_GEMINI_API_KEY || '', // Read from env or manual string
-};
+export type Credentials = { provider: 'OpenAI' | 'Gemini'; key: string };
+export type Capture = { uri: string; width: number; height: number };
+
+// Only camera captures can trigger uploads. Never put credentials in navigation state.
+export const session: { auth?: Credentials; capture?: Capture } = {};

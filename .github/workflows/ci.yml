@@ -35,10 +35,6 @@ jobs:
     env:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
-      # Bundling does not call the Gemini API, so a dummy value is
-      # enough here. The real key is only needed in the CD build,
-      # where it comes from GitHub Secrets - never from the repo.
-      EXPO_PUBLIC_GEMINI_API_KEY: ci-dummy-key
 
     steps:
       # 1. Download your repository code onto the runner.

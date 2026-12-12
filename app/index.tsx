@@ -1,13 +1,24 @@
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
+import { useState } from 'react';
+import { session, type Credentials } from '../constants/Config';
+
 export default function HomeScreen() {
+  const [provider, setProvider] = useState<Credentials['provider']>(session.auth?.provider ?? 'OpenAI');
+  const [key, setKey] = useState(session.auth?.key ?? '');
+  const valid = /^\S+$/.test(key.trim());
+  function changeKey(value: string) {
+    session.auth = undefined;
+    setKey(value);
+  }
   return (
     <SafeAreaView style={styles.container}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="dark" />
+      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
       <View style={styles.header}>
         <Text style={styles.largeTitle}>CheckScan</Text>
       </View>
@@ -22,19 +33,36 @@ export default function HomeScreen() {
         </View>
         
         <Text style={styles.instruction}>
-          Scan checks securely with bank-grade accuracy.
+          Your check photo goes directly to {provider}. API charges apply. Verify all extracted details.
         </Text>
       </View>
 
       <View style={styles.footer}>
-        <TouchableOpacity 
-          style={styles.primaryButton} 
-          onPress={() => router.push('/scan')}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['OpenAI', 'Gemini'] as const).map(name => (
+            <TouchableOpacity key={name} accessibilityRole="button" accessibilityState={{ selected: provider === name }}
+              style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: provider === name ? '#DCEBFF' : '#fff' }}
+              onPress={() => { if (name !== provider) { changeKey(''); setProvider(name); } }}>
+              <Text style={{ textAlign: 'center', fontWeight: '600' }}>{name === 'OpenAI' ? 'GPT-6 Luna' : 'Gemini Flash'}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <TextInput secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off"
+          accessibilityLabel={provider + ' API key'} placeholder={provider + ' API key'} placeholderTextColor="#666"
+          value={key} onChangeText={changeKey} style={{ backgroundColor: 'white', color: '#111', padding: 16, marginTop: 14, borderRadius: 12 }} />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 16 }}>
+          <Text>Key stays in memory only.</Text>
+          <TouchableOpacity onPress={() => changeKey('')}><Text style={{ color: '#005AC2' }}>Clear key</Text></TouchableOpacity>
+        </View>
+        <TouchableOpacity disabled={!valid}
+          style={[styles.primaryButton, !valid && { opacity: 0.45 }]}
+          onPress={() => { session.auth = { provider, key: key.trim() }; router.push('/scan'); }}
           activeOpacity={0.8}
         >
           <Text style={styles.primaryButtonText}>Scan Check</Text>
         </TouchableOpacity>
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

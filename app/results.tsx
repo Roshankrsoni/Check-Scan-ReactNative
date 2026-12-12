@@ -1,46 +1,51 @@
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { View, Text, StyleSheet, Image, ScrollView, ActivityIndicator, Alert, TouchableOpacity } from 'react-native';
 import { useEffect, useState } from 'react';
-import { processImageForGemini } from '../services/imageUtils';
-import { extractCheckData } from '../services/gemini';
+import { prepareImage } from '../services/imageUtils';
+import { extractCheckData } from '../services/ocr';
 import { CheckData } from '../types';
 import { ResultCard } from '../components/ResultCard';
 import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 
+import { session } from '../constants/Config';
+
 export default function ResultsScreen() {
-  const { imageUri } = useLocalSearchParams();
+  const [capture] = useState(() => session.capture);
+  const imageUri = capture?.uri;
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<CheckData | null>(null);
-  const router = useRouter();
-
   useEffect(() => {
-    analyzeCheck();
-  }, [imageUri]);
-
-  const analyzeCheck = async () => {
-    if (!imageUri || typeof imageUri !== 'string') {
-      setError('No image provided');
+    const auth = session.auth;
+    if (!capture || !auth) return;
+    session.capture = undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(() => {
+      controller.abort();
+      setError('Analysis timed out. Please try again.');
       setLoading(false);
-      return;
+    }, 45000);
+    async function analyze() {
+      try {
+        const image = await prepareImage(capture!);
+        if (signal.aborted) return;
+        const result = await extractCheckData(image, auth!, signal);
+        if (!signal.aborted) setData(result);
+      } catch (err) {
+        if (!signal.aborted) setError(err instanceof Error ? err.message : 'Analysis failed');
+      } finally {
+        clearTimeout(timer);
+        if (!signal.aborted) setLoading(false);
+      }
     }
+    void analyze();
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [capture, attempt]);
 
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const base64 = await processImageForGemini(imageUri);
-      const checkData = await extractCheckData(base64);
-      
-      setData(checkData);
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Failed to analyze check');
-    } finally {
-      setLoading(false);
-    }
-  };
+  if (!capture || !session.auth) return <Redirect href="/" />;
 
   const copyJson = async () => {
     if (data) {
@@ -66,7 +71,7 @@ export default function ResultsScreen() {
              <Image 
                 source={{ uri: imageUri }} 
                 style={styles.previewImage} 
-                resizeMode="cover" 
+                resizeMode="contain"
               />
           </View>
         )}
@@ -74,7 +79,7 @@ export default function ResultsScreen() {
         {loading && (
           <View style={styles.centerContainer}>
             <ActivityIndicator size="large" color="#8E8E93" />
-            <Text style={styles.loadingText}>Reading check securely...</Text>
+            <Text style={styles.loadingText}>Reading check with {session.auth.provider}…</Text>
           </View>
         )}
 
@@ -82,7 +87,7 @@ export default function ResultsScreen() {
           <View style={styles.errorContainer}>
             <Text style={styles.errorTitle}>Analysis Failed</Text>
             <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={analyzeCheck}>
+            <TouchableOpacity style={styles.retryButton} onPress={() => { setLoading(true); setError(null); setAttempt(n => n + 1); }}>
               <Text style={styles.retryButtonText}>Try Again</Text>
             </TouchableOpacity>
           </View>

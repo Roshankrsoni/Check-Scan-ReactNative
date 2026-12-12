@@ -1,17 +1,13 @@
 import * as ImageManipulator from 'expo-image-manipulator';
+import type { Capture } from '../constants/Config';
 
-export const processImageForGemini = async (uri: string): Promise<string> => {
-    try {
-        // Resize to max dimension of 1024 to save bandwidth/processing time while keeping legibility suitable for OCR
-        const manipResult = await ImageManipulator.manipulateAsync(
-            uri,
-            [{ resize: { width: 1024 } }],
-            { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG, base64: true }
-        );
-
-        return manipResult.base64 || '';
-    } catch (error) {
-        console.error('Error processing image:', error);
-        throw new Error('Failed to process image');
-    }
-};
+export async function prepareImage({ uri, width, height }: Capture): Promise<string> {
+    const limit = 1536;
+    const resize = width >= height ? { width: limit } : { height: limit };
+    const result = await ImageManipulator.manipulateAsync(
+        uri, Math.max(width, height) > limit ? [{ resize }] : [],
+        { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+    ).catch(() => null);
+    if (!result?.base64) throw new Error('Unable to prepare the photo. Please retake it.');
+    return result.base64;
+}
