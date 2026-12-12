@@ -73,8 +73,5 @@ jobs:
       # 5. Bundle check. Metro bundles your JS for Android.
       #    This proves imports resolve and the app can be
       #    built, without needing a full native build.
-      #    (There are no tests/lint in this repo yet, so CI
-      #    honestly cannot run them. Add Jest + ESLint later
-      #    and they become two more steps here.)
       - name: Bundle check (Expo export, Android)
         run: npx expo export --platform android --output-dir dist-ci
